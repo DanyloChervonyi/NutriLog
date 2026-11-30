@@ -69,7 +69,18 @@
     "signingIn": "Signing in…",
     "registerTitle": "Create your NutriLog account",
     "register": "Create account",
-    "createAccount": "Create an account"
+    "createAccount": "Create an account",
+    "verifyEmailTitle": "Verify your email",
+    "verificationInstructions": "We’ll email you a verification link. Open it to confirm your email and choose a password.",
+    "verificationSent": "If this address can be registered, a verification link has been sent.",
+    "verificationRequestInstructions": "Enter the email address where the verification link was sent.",
+    "verificationRequested": "If an unverified account exists for this email, a link has been sent.",
+    "verificationFailed": "This verification link is invalid or has expired.",
+    "emailVerificationRequired": "Verify your email using the link we sent before signing in.",
+    "verifyEmailLink": "Verify email",
+    "verifyEmail": "Verify and continue",
+    "createPassword": "Choose a password (at least 12 characters)",
+    "sendVerificationLink": "Send verification link"
   },
   "profile": {
     "title": "Profile and daily targets",

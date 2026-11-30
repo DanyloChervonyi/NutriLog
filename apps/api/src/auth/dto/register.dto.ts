@@ -1,4 +1,4 @@
-import { IsEmail, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class RegisterDto {
@@ -14,10 +14,16 @@ export class RegisterDto {
   @MaxLength(320)
   email!: string;
 
-  @ApiProperty({ minLength: 12, maxLength: 128, format: 'password' })
+  @ApiProperty({ minLength: 12, maxLength: 128, format: 'password', required: false })
+  @IsOptional()
   @IsString()
   @MinLength(12)
   @MaxLength(128)
-  password!: string;
+  password?: string;
+
+  @ApiProperty({ enum: ['ru', 'uk', 'en'], required: false })
+  @IsOptional()
+  @IsIn(['ru', 'uk', 'en'])
+  locale?: 'ru' | 'uk' | 'en';
 
 }

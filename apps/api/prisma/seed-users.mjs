@@ -32,14 +32,15 @@ const [debugHash, dictatorHash] = await Promise.all([
 ]);
 const connectionString = required('DATABASE_URL');
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+const emailVerifiedAt = new Date();
 
 try {
   await prisma.$transaction(async (tx) => {
     await tx.user.deleteMany();
     await tx.user.createMany({
       data: [
-        { username: 'admin', email: null, passwordHash: debugHash, role: 'ADMIN' },
-        { username: 'diktator', email: dictatorEmail, passwordHash: dictatorHash, role: 'ADMIN' },
+        { username: 'admin', email: null, passwordHash: debugHash, role: 'ADMIN', emailVerifiedAt },
+        { username: 'diktator', email: dictatorEmail, passwordHash: dictatorHash, role: 'ADMIN', emailVerifiedAt },
       ],
     });
   });

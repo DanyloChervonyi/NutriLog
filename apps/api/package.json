@@ -10,6 +10,7 @@
     "build": "nest build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
+    "test:security": "nest build && node --test test/auth-email-verification.test.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:reset-users-and-seed": "nest build && node prisma/seed-users.mjs"

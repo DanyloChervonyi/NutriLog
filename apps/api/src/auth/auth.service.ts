@@ -34,6 +34,7 @@ const argonOptions = {
 
 type RefreshClaims = Readonly<{ sub: string; sid: string; tokenUse: 'refresh' }>;
 const RESET_TOKEN_TTL_MINUTES_DEFAULT = 30;
+const EMAIL_VERIFICATION_TTL_MINUTES_DEFAULT = 30;
 const OAUTH_TICKET_TTL_SECONDS = 120;
 
 @Injectable()
@@ -44,6 +45,7 @@ export class AuthService {
   private readonly webOrigin: string;
   private readonly allowedWebOrigins: ReadonlySet<string>;
   private readonly resetTokenTtlMinutes: number;
+  private readonly emailVerificationTtlMinutes: number;
   private readonly resendApiKey: string | undefined;
   private readonly emailFrom: string | undefined;
   readonly accessTokenTtlSeconds: number;
@@ -88,6 +90,11 @@ export class AuthService {
       'PASSWORD_RESET_TTL_MINUTES',
       RESET_TOKEN_TTL_MINUTES_DEFAULT,
     );
+    this.emailVerificationTtlMinutes = this.getPositiveInteger(
+      config,
+      'EMAIL_VERIFICATION_TTL_MINUTES',
+      EMAIL_VERIFICATION_TTL_MINUTES_DEFAULT,
+    );
     this.resendApiKey = config.get<string>('RESEND_API_KEY');
     this.emailFrom = config.get<string>('EMAIL_FROM');
     this.refreshCookieOptions = {
@@ -99,44 +106,121 @@ export class AuthService {
     };
   }
 
-  async register(dto: RegisterDto): Promise<{ payload: AuthPayload; refreshToken: string }> {
+  async register(dto: RegisterDto, origin?: string): Promise<void> {
+    this.assertEmailDeliveryConfigured();
     const email = this.normalizeEmail(dto.email);
     const username = this.normalizeUsername(dto.username);
-    const passwordHash = await argon2.hash(dto.password, argonOptions);
-    const sessionId = randomUUID();
 
     try {
-      return await this.prisma.$transaction(async (transaction) => {
-        const user = await transaction.user.create({
-          data: {
-            email,
-            username,
-            passwordHash,
-          },
-        });
-        const tokens = await this.createTokenPair(user.id, sessionId);
-
-        await transaction.authSession.create({
-          data: {
-            id: sessionId,
-            userId: user.id,
-            refreshTokenHash: this.hashToken(tokens.refreshToken),
-            expiresAt: this.refreshExpiry(),
-          },
-        });
-
-        return {
-          payload: this.toPayload(user, tokens.accessToken),
-          refreshToken: tokens.refreshToken,
-        };
+      const user = await this.prisma.user.create({
+        data: {
+          email,
+          username,
+          passwordHash: null,
+          emailVerifiedAt: null,
+        },
       });
+
+      const token = await this.createEmailVerificationToken(user.id);
+      this.deliverEmailVerification(email, token, dto.locale ?? 'ru', origin);
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('An account with this username or email already exists');
+        return;
       }
 
       throw error;
     }
+  }
+
+  async requestEmailVerification(
+    emailValue: string,
+    locale: 'ru' | 'uk' | 'en',
+    origin?: string,
+  ): Promise<void> {
+    this.assertEmailDeliveryConfigured();
+    const email = this.normalizeEmail(emailValue);
+    const user = await this.prisma.user.findUnique({
+      where: { email },
+      select: { id: true, emailVerifiedAt: true },
+    });
+    if (!user || user.emailVerifiedAt) return;
+
+    const token = await this.createEmailVerificationToken(user.id);
+    this.deliverEmailVerification(email, token, locale, origin);
+  }
+
+  async verifyEmail(token: string, password: string): Promise<{
+    payload: AuthPayload;
+    refreshToken: string;
+  }> {
+    if (token.length < 32 || token.length > 128) {
+      throw new UnauthorizedException('Email verification link is invalid or expired');
+    }
+
+    const now = new Date();
+    const tokenHash = this.hashToken(token);
+    const passwordHash = await argon2.hash(password, argonOptions);
+    const sessionId = randomUUID();
+    const verified = await this.prisma.$transaction(async (transaction) => {
+      const verification = await transaction.emailVerificationToken.findUnique({
+        where: { tokenHash },
+        include: { user: true },
+      });
+      if (
+        !verification ||
+        verification.usedAt ||
+        verification.expiresAt <= now ||
+        verification.user.emailVerifiedAt
+      ) {
+        return null;
+      }
+
+      const consumed = await transaction.emailVerificationToken.updateMany({
+        where: { id: verification.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (consumed.count !== 1) return null;
+
+      await transaction.emailVerificationToken.updateMany({
+        where: { userId: verification.userId, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      const user = await transaction.user.update({
+        where: { id: verification.userId },
+        data: { emailVerifiedAt: now, passwordHash },
+        select: { id: true, username: true, email: true, role: true },
+      });
+      await transaction.authSession.updateMany({
+        where: { userId: user.id, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await transaction.passwordResetToken.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: now },
+      });
+      await transaction.oAuthLoginTicket.updateMany({
+        where: { userId: user.id, usedAt: null },
+        data: { usedAt: now },
+      });
+
+      const tokens = await this.createTokenPair(user.id, sessionId);
+      await transaction.authSession.create({
+        data: {
+          id: sessionId,
+          userId: user.id,
+          refreshTokenHash: this.hashToken(tokens.refreshToken),
+          expiresAt: this.refreshExpiry(),
+        },
+      });
+      return { user, tokens };
+    });
+
+    if (!verified) throw new UnauthorizedException('Email verification link is invalid or expired');
+    return {
+      payload: this.toPayload(verified.user, verified.tokens.accessToken),
+      refreshToken: verified.tokens.refreshToken,
+    };
   }
 
   async login(dto: LoginDto): Promise<{ payload: AuthPayload; refreshToken: string }> {
@@ -151,6 +235,7 @@ export class AuthService {
         email: true,
         role: true,
         passwordHash: true,
+        emailVerifiedAt: true,
       },
     });
 
@@ -161,6 +246,10 @@ export class AuthService {
 
     if (!(await argon2.verify(user.passwordHash, dto.password))) {
       throw new UnauthorizedException('Invalid email or password');
+    }
+
+    if (!user.emailVerifiedAt) {
+      throw new ForbiddenException('Email verification is required');
     }
 
     const sessionId = randomUUID();
@@ -189,10 +278,20 @@ export class AuthService {
     await this.prisma.$transaction(async (transaction) => {
       let user = await transaction.user.findUnique({ where: { googleId: identity.googleId } });
 
+      if (user && !user.emailVerifiedAt) {
+        throw new ForbiddenException('Email verification is required');
+      }
+
       if (!user) {
         const matchingEmail = await transaction.user.findUnique({ where: { email: identity.email } });
 
         if (matchingEmail) {
+          if (!matchingEmail.emailVerifiedAt) {
+            throw new ForbiddenException('Email verification is required');
+          }
+          if (matchingEmail.googleId) {
+            throw new ConflictException('This account is linked to another Google account');
+          }
           user = await transaction.user.update({
             where: { id: matchingEmail.id },
             data: { googleId: identity.googleId },
@@ -203,6 +302,7 @@ export class AuthService {
               email: identity.email,
               username: await this.createGoogleUsername(transaction, identity.email),
               googleId: identity.googleId,
+              emailVerifiedAt: new Date(),
               provider: 'GOOGLE',
             },
           });
@@ -244,9 +344,9 @@ export class AuthService {
 
       const user = await transaction.user.findUnique({
         where: { id: ticketRecord.userId },
-        select: { id: true, username: true, email: true, role: true },
+        select: { id: true, username: true, email: true, role: true, emailVerifiedAt: true },
       });
-      if (!user) return null;
+      if (!user || !user.emailVerifiedAt) return null;
 
       const sessionId = randomUUID();
       const tokens = await this.createTokenPair(user.id, sessionId);
@@ -309,13 +409,24 @@ export class AuthService {
       });
       if (consumed.count !== 1) return false;
 
-      await transaction.user.update({ where: { id: resetToken.userId }, data: { passwordHash } });
+      await transaction.user.update({
+        where: { id: resetToken.userId },
+        data: { passwordHash, emailVerifiedAt: now },
+      });
       await transaction.authSession.updateMany({
         where: { userId: resetToken.userId, revokedAt: null },
         data: { revokedAt: now },
       });
       await transaction.passwordResetToken.updateMany({
         where: { userId: resetToken.userId, id: { not: resetToken.id }, usedAt: null },
+        data: { usedAt: now },
+      });
+      await transaction.emailVerificationToken.updateMany({
+        where: { userId: resetToken.userId, usedAt: null },
+        data: { usedAt: now },
+      });
+      await transaction.oAuthLoginTicket.updateMany({
+        where: { userId: resetToken.userId, usedAt: null },
         data: { usedAt: now },
       });
       return true;
@@ -348,6 +459,14 @@ export class AuthService {
       session.expiresAt <= now
     ) {
       throw new UnauthorizedException('Refresh session is invalid or expired');
+    }
+
+    if (!session.user.emailVerifiedAt) {
+      await this.prisma.authSession.updateMany({
+        where: { id: session.id, userId: session.userId, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      throw new UnauthorizedException('Email verification is required');
     }
 
     const currentHash = this.hashToken(refreshToken);
@@ -403,7 +522,7 @@ export class AuthService {
     const session = await this.prisma.authSession.findUnique({
       where: { id: sessionId },
       include: {
-        user: { select: { id: true, username: true, email: true, role: true } },
+        user: { select: { id: true, username: true, email: true, role: true, emailVerifiedAt: true } },
       },
     });
 
@@ -414,6 +533,10 @@ export class AuthService {
       session.expiresAt <= new Date()
     ) {
       throw new UnauthorizedException();
+    }
+
+    if (!session.user.emailVerifiedAt) {
+      throw new ForbiddenException('Email verification is required');
     }
 
     return session.user;
@@ -583,6 +706,98 @@ export class AuthService {
 
     if (!response.ok) {
       throw new ServiceUnavailableException('Password reset email could not be delivered');
+    }
+  }
+
+  private assertEmailDeliveryConfigured(): void {
+    if (!this.resendApiKey || !this.emailFrom) {
+      throw new ServiceUnavailableException('Email delivery is not configured');
+    }
+  }
+
+  private async createEmailVerificationToken(userId: string): Promise<string> {
+    const token = randomBytes(32).toString('base64url');
+    const now = new Date();
+    await this.prisma.emailVerificationToken.create({
+      data: {
+        userId,
+        tokenHash: this.hashToken(token),
+        expiresAt: new Date(now.getTime() + this.emailVerificationTtlMinutes * 60_000),
+      },
+    });
+    return token;
+  }
+
+  private async sendEmailVerification(
+    email: string,
+    token: string,
+    locale: 'ru' | 'uk' | 'en',
+    origin?: string,
+  ): Promise<void> {
+    const verificationUrl = new URL(`/${locale}/verify-email`, this.resolveEmailOrigin(origin));
+    verificationUrl.hash = `token=${token}`;
+    const copy = {
+      ru: {
+        subject: 'Подтвердите почту NutriLog',
+        intro: 'Чтобы завершить регистрацию и задать пароль, подтвердите адрес электронной почты:',
+        action: 'Подтвердить почту',
+        expiry: `Ссылка действует ${this.emailVerificationTtlMinutes} минут.`,
+        ignore: 'Если вы не создавали аккаунт, проигнорируйте это письмо.',
+      },
+      uk: {
+        subject: 'Підтвердьте пошту NutriLog',
+        intro: 'Щоб завершити реєстрацію та встановити пароль, підтвердьте адресу електронної пошти:',
+        action: 'Підтвердити пошту',
+        expiry: `Посилання діє ${this.emailVerificationTtlMinutes} хвилин.`,
+        ignore: 'Якщо ви не створювали обліковий запис, проігноруйте цей лист.',
+      },
+      en: {
+        subject: 'Verify your NutriLog email',
+        intro: 'Verify your email address to finish creating your account and set a password:',
+        action: 'Verify email',
+        expiry: `This link expires in ${this.emailVerificationTtlMinutes} minutes.`,
+        ignore: 'If you did not create this account, you can ignore this email.',
+      },
+    }[locale];
+    const response = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${this.resendApiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        from: this.emailFrom,
+        to: [email],
+        subject: copy.subject,
+        html: `<p>${copy.intro}</p><p><a href="${verificationUrl.toString()}">${copy.action}</a></p><p>${copy.expiry} ${copy.ignore}</p>`,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) {
+      throw new ServiceUnavailableException('Email verification could not be delivered');
+    }
+  }
+
+  private deliverEmailVerification(
+    email: string,
+    token: string,
+    locale: 'ru' | 'uk' | 'en',
+    origin?: string,
+  ): void {
+    void this.sendEmailVerification(email, token, locale, origin).catch(() => {
+      this.logger.error('Email verification delivery failed');
+    });
+  }
+
+  private resolveEmailOrigin(origin: string | undefined): string {
+    if (!origin) return this.webOrigin;
+    try {
+      const parsedOrigin = new URL(origin).origin;
+      return parsedOrigin === origin && this.allowedWebOrigins.has(parsedOrigin)
+        ? parsedOrigin
+        : this.webOrigin;
+    } catch {
+      return this.webOrigin;
     }
   }
 

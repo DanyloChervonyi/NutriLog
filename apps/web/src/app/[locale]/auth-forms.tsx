@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useState } from 'react';
+import axios from 'axios';
 import { useMutation } from '@tanstack/react-query';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
 import { useForm } from 'react-hook-form';
@@ -12,7 +13,7 @@ import { Link, useRouter } from '../../../i18n/navigation';
 import styles from './auth/auth.module.scss';
 
 type AuthFormsProps = Readonly<{
-  mode: 'login' | 'register' | 'request-reset' | 'reset';
+  mode: 'login' | 'register' | 'request-reset' | 'reset' | 'verify-email';
   title: string;
   token?: string;
 }>;
@@ -24,7 +25,7 @@ export function AuthForms({ mode, title, token = '' }: AuthFormsProps) {
   const router = useRouter();
   const { setAccessToken } = useAuth();
   const [message, setMessage] = useState('');
-  const [resetToken, setResetToken] = useState(token);
+  const [actionToken, setActionToken] = useState(token);
   const form = useForm<{ username: string; email: string; identifier: string; password: string }>({
     defaultValues: { username: '', email: '', identifier: '', password: '' },
   });
@@ -35,13 +36,21 @@ export function AuthForms({ mode, title, token = '' }: AuthFormsProps) {
         return authRequest<AuthResponse>('/login', { identifier: values.identifier, password: values.password });
       }
       if (mode === 'register') {
-        return authRequest<AuthResponse>('/register', { username: values.username, email: values.email, password: values.password });
+        await authRequest('/register', { username: values.username, email: values.email, locale });
+        return null;
       }
       if (mode === 'request-reset') {
         await authRequest('/password/reset-request', { email: values.email, locale });
-      } else {
-        await authRequest('/password/reset', { token: resetToken, newPassword: values.password });
+        return null;
       }
+      if (mode === 'verify-email') {
+        if (actionToken) {
+          return authRequest<AuthResponse>('/email/verify', { token: actionToken, password: values.password });
+        }
+        await authRequest('/email/verification-request', { email: values.email, locale });
+        return null;
+      }
+      await authRequest('/password/reset', { token: actionToken, newPassword: values.password });
       return null;
     },
     onSuccess: (result) => {
@@ -49,28 +58,51 @@ export function AuthForms({ mode, title, token = '' }: AuthFormsProps) {
         setAccessToken(result.accessToken);
         router.replace('/diary');
       } else {
-        setMessage(mode === 'reset' ? t('passwordUpdated') : t('resetRequested'));
+        setMessage(
+          mode === 'reset'
+            ? t('passwordUpdated')
+            : mode === 'register'
+              ? t('verificationSent')
+              : mode === 'verify-email'
+                ? t('verificationRequested')
+                : t('resetRequested'),
+        );
       }
     },
-    onError: () => setMessage(mode === 'reset' ? t('resetFailed') : t('requestFailed')),
+    onError: (error: unknown) => {
+      const needsVerification = mode === 'login'
+        && axios.isAxiosError(error)
+        && error.response?.status === 403;
+      setMessage(
+        needsVerification
+          ? t('emailVerificationRequired')
+          : mode === 'verify-email' && actionToken
+            ? t('verificationFailed')
+            : mode === 'reset'
+              ? t('resetFailed')
+              : t('requestFailed'),
+      );
+    },
   });
 
   useEffect(() => {
-    if (mode !== 'reset') return;
+    if (mode !== 'reset' && mode !== 'verify-email') return;
     const tokenFromLink = new URLSearchParams(window.location.hash.slice(1)).get('token') ?? '';
     window.history.replaceState(null, '', window.location.pathname);
-    Promise.resolve().then(() => setResetToken(tokenFromLink));
+    Promise.resolve().then(() => setActionToken(tokenFromLink));
   }, [mode]);
 
   function submit(values: { username: string; email: string; identifier: string; password: string }) {
     setMessage('');
     const schema = mode === 'register'
-      ? z.object({ username: z.string().trim().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/), email: z.string().email().max(320), password: z.string().min(12).max(128) })
+      ? z.object({ username: z.string().trim().min(3).max(50).regex(/^[a-zA-Z0-9_.-]+$/), email: z.string().email().max(320) })
       : mode === 'login'
         ? z.object({ identifier: z.string().trim().min(3).max(320), password: z.string().min(1).max(128) })
         : mode === 'request-reset'
           ? z.object({ email: z.string().email().max(320), username: z.string(), identifier: z.string(), password: z.string() })
-          : z.object({ email: z.string(), username: z.string(), identifier: z.string(), password: z.string().min(12).max(128) });
+          : mode === 'verify-email' && !actionToken
+            ? z.object({ email: z.string().email().max(320), username: z.string(), identifier: z.string(), password: z.string() })
+            : z.object({ email: z.string(), username: z.string(), identifier: z.string(), password: z.string().min(12).max(128) });
     const parsed = schema.safeParse(values);
     if (!parsed.success) {
       for (const issue of parsed.error.issues) {
@@ -90,13 +122,16 @@ export function AuthForms({ mode, title, token = '' }: AuthFormsProps) {
       {(mode === 'login' || mode === 'register') ? (
         <>
           {mode === 'register' ? <>
-            <label className={styles.field}>{t('username')}<input autoComplete="username" maxLength={50} {...form.register('username')} /></label>
-            <label className={styles.field}>{t('email')}<input type="email" autoComplete="email" maxLength={320} {...form.register('email')} /></label>
-          </> : <label className={styles.field}>{t('loginIdentifier')}<input autoComplete="username" maxLength={320} {...form.register('identifier')} /></label>}
-          <label className={styles.field}>
-            {t('password')}
-            <input type="password" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} minLength={mode === 'login' ? 1 : 12} maxLength={128} {...form.register('password')} />
-          </label>
+            <p>{t('verificationInstructions')}</p>
+            <label className={styles.field}>{t('username')}<input autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={50} {...form.register('username')} /></label>
+            <label className={styles.field}>{t('email')}<input type="email" autoComplete="email" spellCheck={false} maxLength={320} {...form.register('email')} /></label>
+          </> : <>
+            <label className={styles.field}>{t('loginIdentifier')}<input autoComplete="username" spellCheck={false} maxLength={320} {...form.register('identifier')} /></label>
+            <label className={styles.field}>
+              {t('password')}
+              <input type="password" autoComplete="current-password" minLength={1} maxLength={128} {...form.register('password')} />
+            </label>
+          </>}
           <button className={styles.button} disabled={mutation.isPending} type="submit">{mode === 'login' ? t('signIn') : t('register')}</button>
           <a
             className={`${styles.button} ${styles.secondary}`}
@@ -114,7 +149,7 @@ export function AuthForms({ mode, title, token = '' }: AuthFormsProps) {
             {t('googleSignIn')}
           </a>
           {mode === 'login'
-            ? <><Link className={styles.link} href="/forgot-password">{t('forgotLink')}</Link><Link className={styles.link} href="/register">{t('createAccount')}</Link></>
+            ? <><Link className={styles.link} href="/forgot-password">{t('forgotLink')}</Link><Link className={styles.link} href="/verify-email">{t('verifyEmailLink')}</Link><Link className={styles.link} href="/register">{t('createAccount')}</Link></>
             : <Link className={styles.link} href="/login">{t('signIn')}</Link>}
         </>
       ) : mode === 'request-reset' ? (
@@ -126,17 +161,28 @@ export function AuthForms({ mode, title, token = '' }: AuthFormsProps) {
           </label>
           <button className={styles.button} disabled={mutation.isPending} type="submit">{t('sendResetLink')}</button>
         </>
+      ) : mode === 'verify-email' && !actionToken ? (
+        <>
+          <p>{t('verificationRequestInstructions')}</p>
+          <label className={styles.field}>
+            {t('email')}
+            <input type="email" autoComplete="email" spellCheck={false} maxLength={320} {...form.register('email')} />
+          </label>
+          <button className={styles.button} disabled={mutation.isPending} type="submit">{t('sendVerificationLink')}</button>
+          <Link className={styles.link} href="/login">{t('signIn')}</Link>
+        </>
       ) : (
         <>
           <label className={styles.field}>
-            {t('newPassword')}
+            {mode === 'verify-email' ? t('createPassword') : t('newPassword')}
             <input type="password" autoComplete="new-password" minLength={12} maxLength={128} {...form.register('password')} />
           </label>
-          <button className={styles.button} disabled={mutation.isPending || resetToken.length < 32} type="submit">{t('savePassword')}</button>
+          <button className={styles.button} disabled={mutation.isPending || actionToken.length < 32} type="submit">{mode === 'verify-email' ? t('verifyEmail') : t('savePassword')}</button>
         </>
       )}
       {Object.values(form.formState.errors).map((error) => <p className={styles.message} role="alert" key={error?.message}>{error?.message}</p>)}
       <p className={styles.message} role="status" aria-live="polite">{message}</p>
+      {(mode === 'register' || mode === 'verify-email') && message && <Link className={styles.link} href="/verify-email">{t('verifyEmailLink')}</Link>}
     </form>
   );
 }
