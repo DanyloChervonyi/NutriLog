@@ -13,4 +13,10 @@ export class FoodsController {
   search(@Query() query: SearchFoodsDto) {
     return this.foodsService.search(query);
   }
+
+  @Get('open-food-facts/search')
+  @ApiQuery({ name: 'q', required: true, minLength: 2, maxLength: 200 })
+  searchOpenFoodFacts(@Query() query: SearchFoodsDto) {
+    return this.foodsService.searchOpenFoodFacts(query);
+  }
 }

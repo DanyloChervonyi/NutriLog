@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAutoAnimate } from '@formkit/auto-animate/react';
+import Image from 'next/image';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { Link } from '../../../../i18n/navigation';
@@ -11,8 +12,8 @@ import { useAuth } from '../../../shared/auth/auth-context';
 import styles from './diary.module.scss';
 
 type MealType = 'BREAKFAST' | 'LUNCH' | 'DINNER' | 'SNACK';
-type Food = { id: string; name: string; brand: string | null; calories: number; protein: number; fat: number; carbs: number };
-type DiaryItem = { id: string; food: Pick<Food, 'id' | 'name' | 'brand'>; grams: number; calories: number; protein: number; fat: number; carbs: number };
+type Food = { id: string; name: string; brand: string | null; imageUrl: string | null; sourceUrl: string | null; calories: number; protein: number; fat: number; carbs: number };
+type DiaryItem = { id: string; food: Pick<Food, 'id' | 'name' | 'brand' | 'imageUrl' | 'sourceUrl'>; grams: number; calories: number; protein: number; fat: number; carbs: number };
 type Meal = { id: string; type: MealType; items: DiaryItem[] };
 type Diary = {
   date: string;
@@ -27,7 +28,7 @@ const mealTypes: MealType[] = ['BREAKFAST', 'LUNCH', 'DINNER', 'SNACK'];
 const typeLabel: Record<MealType, string> = {
   BREAKFAST: 'breakfast', LUNCH: 'lunch', DINNER: 'dinner', SNACK: 'snack',
 };
-const pendingFoodSchema = z.object({ id: z.string(), name: z.string(), brand: z.string().nullable().optional(), calories: z.number(), protein: z.number(), fat: z.number(), carbs: z.number() });
+const pendingFoodSchema = z.object({ id: z.string(), name: z.string(), brand: z.string().nullable().optional(), imageUrl: z.string().nullable().optional(), sourceUrl: z.string().nullable().optional(), calories: z.number(), protein: z.number(), fat: z.number(), carbs: z.number() });
 
 export function DiaryView({ labels }: { labels: Labels }) {
   const [addFoodRef] = useAutoAnimate<HTMLElement>({ duration: 180, easing: 'ease-out' });
@@ -243,7 +244,8 @@ export function DiaryView({ labels }: { labels: Labels }) {
         {(foodQuery.data?.items.length ?? 0) > 0 && (
           <ul ref={foodResultsRef} className={styles.foodResults}>{foodQuery.data?.items.map((food) => (
             <li key={food.id}>
-              <span>{food.name} <small>{food.calories} kcal / 100 g</small></span>
+              {food.imageUrl && <Image className={styles.foodImage} src={food.imageUrl} alt={food.name} width={48} height={48} loading="lazy" unoptimized />}
+              <span>{food.name} <small>{food.calories} kcal / 100 g</small>{food.sourceUrl && <a className={styles.foodAttribution} href={food.sourceUrl} target="_blank" rel="noreferrer">{labels.openFoodFactsAttribution}</a>}</span>
               <button type="button" aria-label={`${labels.select}: ${food.name}`} aria-pressed={selectedFood?.id === food.id} onClick={() => setSelectedFood(food)}>{labels.select}</button>
             </li>
           ))}</ul>
@@ -276,7 +278,8 @@ export function DiaryView({ labels }: { labels: Labels }) {
               {meal.items.length === 0 && <p>{labels.noMeals}</p>}
               <ul className={styles.items}>{meal.items.map((item) => (
                 <li key={item.id}>
-                  <div><strong>{item.food.name}</strong><span>{item.calories} kcal | {item.protein} P | {item.fat} F | {item.carbs} C</span></div>
+                  {item.food.imageUrl && <Image className={styles.foodImage} src={item.food.imageUrl} alt={item.food.name} width={48} height={48} loading="lazy" unoptimized />}
+                  <div><strong>{item.food.name}</strong><span>{item.calories} kcal | {item.protein} P | {item.fat} F | {item.carbs} C</span>{item.food.sourceUrl && <a className={styles.foodAttribution} href={item.food.sourceUrl} target="_blank" rel="noreferrer">{labels.openFoodFactsAttribution}</a>}</div>
                   <label>{labels.grams}<input type="number" min="0.01" max="50000" step="0.01" value={gramEdits[item.id] ?? item.grams} onChange={(event) => setGramEdits({ ...gramEdits, [item.id]: event.target.value })} /></label>
                   <button type="button" disabled={saving} onClick={() => updateItem(meal.id, item)}>{labels.save}</button>
                   <button type="button" disabled={saving} onClick={() => deleteItem(meal.id, item.id)}>{labels.remove}</button>

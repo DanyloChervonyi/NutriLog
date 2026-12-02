@@ -129,7 +129,11 @@
     "next": "Next",
     "page": "Page",
     "of": "of",
-    "addToDiary": "Add to diary"
+    "addToDiary": "Add to diary",
+    "searchOpenFoodFacts": "Find more in Open Food Facts",
+    "openFoodFactsResults": "Open Food Facts results",
+    "openFoodFactsAttribution": "Open Food Facts · CC BY-SA",
+    "openFoodFactsError": "Open Food Facts search is unavailable. Try again in a minute."
   },
   "diary": {
     "title": "Nutrition diary",
@@ -162,7 +166,8 @@
     "previousDay": "Previous day",
     "nextDay": "Next day",
     "remaining": "Remaining to goal",
-    "macroChart": "Calories from protein, fat, and carbohydrates"
+    "macroChart": "Calories from protein, fat, and carbohydrates",
+    "openFoodFactsAttribution": "Open Food Facts · CC BY-SA"
   },
   "navigation": {
     "navLabel": "Main navigation",

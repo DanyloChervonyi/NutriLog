@@ -129,7 +129,11 @@
     "next": "Далі",
     "page": "Сторінка",
     "of": "з",
-    "addToDiary": "Додати до щоденника"
+    "addToDiary": "Додати до щоденника",
+    "searchOpenFoodFacts": "Знайти ще в Open Food Facts",
+    "openFoodFactsResults": "Результати Open Food Facts",
+    "openFoodFactsAttribution": "Open Food Facts · CC BY-SA",
+    "openFoodFactsError": "Пошук Open Food Facts недоступний. Спробуйте за хвилину."
   },
   "diary": {
     "title": "Щоденник харчування",
@@ -162,7 +166,8 @@
     "previousDay": "Попередній день",
     "nextDay": "Наступний день",
     "remaining": "Залишилося до цілі",
-    "macroChart": "Розподіл калорій за білками, жирами та вуглеводами"
+    "macroChart": "Розподіл калорій за білками, жирами та вуглеводами",
+    "openFoodFactsAttribution": "Open Food Facts · CC BY-SA"
   },
   "navigation": {
     "navLabel": "Основна навігація",

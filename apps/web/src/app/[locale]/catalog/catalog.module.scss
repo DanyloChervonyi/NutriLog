@@ -72,6 +72,46 @@
   gap: 1rem;
 }
 
+.foodImage {
+  width: 4.5rem;
+  height: 4.5rem;
+  flex: 0 0 4.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  object-fit: contain;
+  background: var(--surface);
+}
+
+.attribution {
+  display: inline-block;
+  margin-top: 0.25rem;
+  color: var(--accent-strong);
+  font-size: 0.75rem;
+  text-underline-offset: 0.15em;
+}
+
+.externalSearch {
+  min-height: 2.75rem;
+  margin-top: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  padding: 0 0.875rem;
+  background: var(--surface-raised);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.externalSearch:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.externalHeading {
+  margin: 1.5rem 0 0;
+  font-size: 1.125rem;
+}
+
 .foodHeading h2 {
   margin: 0;
   font-size: 1.0625rem;

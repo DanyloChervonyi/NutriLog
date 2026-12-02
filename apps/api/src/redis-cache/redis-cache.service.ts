@@ -6,6 +6,7 @@ import { Redis } from 'ioredis';
 export class RedisCacheService implements OnModuleDestroy {
   private readonly logger = new Logger(RedisCacheService.name);
   private readonly client: Redis | null;
+  private readonly localRateLimits = new Map<string, { count: number; resetAt: number }>();
 
   constructor(config: ConfigService) {
     const url = config.get<string>('REDIS_URL');
@@ -45,6 +46,29 @@ export class RedisCacheService implements OnModuleDestroy {
     } catch (error) {
       this.logger.warn('Redis cache write failed: ' + this.errorMessage(error));
     }
+  }
+
+  async acquireRateLimit(key: string, limit: number, windowSeconds: number): Promise<boolean> {
+    if (this.client) {
+      try {
+        if (await this.ensureConnected()) {
+          const script = "local count = redis.call('INCR', KEYS[1]); if count == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]); end; return count";
+          const count = Number(await this.client.eval(script, 1, key, String(windowSeconds)));
+          return count <= limit;
+        }
+      } catch (error) {
+        this.logger.warn('Redis rate limit check failed: ' + this.errorMessage(error));
+      }
+    }
+
+    const now = Date.now();
+    const current = this.localRateLimits.get(key);
+    if (!current || current.resetAt <= now) {
+      this.localRateLimits.set(key, { count: 1, resetAt: now + windowSeconds * 1_000 });
+      return true;
+    }
+    current.count += 1;
+    return current.count <= limit;
   }
 
   async onModuleDestroy(): Promise<void> {

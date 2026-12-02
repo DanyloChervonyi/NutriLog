@@ -12,6 +12,8 @@ export default async function CatalogPage() {
         fat: t('fat'), carbs: t('carbs'), per100g: t('per100g'), select: t('select'),
         selected: t('selected'), previous: t('previous'), next: t('next'), page: t('page'), of: t('of'),
         addToDiary: t('addToDiary'),
+        searchOpenFoodFacts: t('searchOpenFoodFacts'), openFoodFactsResults: t('openFoodFactsResults'),
+        openFoodFactsAttribution: t('openFoodFactsAttribution'), openFoodFactsError: t('openFoodFactsError'),
       }} />
     </main>
   );

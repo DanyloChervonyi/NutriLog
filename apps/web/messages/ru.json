@@ -129,7 +129,11 @@
     "next": "Далее",
     "page": "Страница",
     "of": "из",
-    "addToDiary": "Добавить в дневник"
+    "addToDiary": "Добавить в дневник",
+    "searchOpenFoodFacts": "Найти ещё в Open Food Facts",
+    "openFoodFactsResults": "Результаты Open Food Facts",
+    "openFoodFactsAttribution": "Open Food Facts · CC BY-SA",
+    "openFoodFactsError": "Поиск Open Food Facts недоступен. Попробуйте через минуту."
   },
   "diary": {
     "title": "Дневник питания",
@@ -162,7 +166,8 @@
     "previousDay": "Предыдущий день",
     "nextDay": "Следующий день",
     "remaining": "Осталось до цели",
-    "macroChart": "Распределение калорий по белкам, жирам и углеводам"
+    "macroChart": "Распределение калорий по белкам, жирам и углеводам",
+    "openFoodFactsAttribution": "Open Food Facts · CC BY-SA"
   },
   "navigation": {
     "navLabel": "Основная навигация",

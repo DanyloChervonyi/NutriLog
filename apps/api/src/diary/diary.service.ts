@@ -40,7 +40,7 @@ export class DiaryService {
             include: {
               items: {
                 orderBy: { createdAt: 'asc' },
-                include: { food: { select: { id: true, name: true, brand: true } } },
+                include: { food: { select: { id: true, name: true, brand: true, imageUrl: true, sourceUrl: true } } },
               },
             },
           },
@@ -179,10 +179,10 @@ export class DiaryService {
 
   private async findFood(transaction: DiaryTransaction, foodId: string) {
     const food = await transaction.food.findFirst({
-      where: { id: foodId, isVerified: true },
+      where: { id: foodId, OR: [{ isVerified: true }, { externalId: { not: null } }] },
       select: FOOD_NUTRIENTS,
     });
-    if (!food) throw new NotFoundException('Verified food not found');
+    if (!food) throw new NotFoundException('Available food not found');
     return food;
   }
 
